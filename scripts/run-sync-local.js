@@ -5,7 +5,11 @@
  */
 const handler = require('../api/sync');
 
-const req = { method: 'GET', headers: {} };
+const headers = {};
+if (process.env.CRON_SECRET) {
+  headers.authorization = `Bearer ${process.env.CRON_SECRET}`;
+}
+const req = { method: 'GET', headers };
 const res = {
   status(code) { this._status = code; return this; },
   json(body) { console.log(`HTTP ${this._status}`); console.log(JSON.stringify(body, null, 2)); },

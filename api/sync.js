@@ -17,10 +17,35 @@
  * path, and Vercel Cron alone doesn't authenticate the request.
  */
 
+const crypto = require('crypto');
 const { resolveCurrentSemester } = require('../lib/semester');
 const { fetchSemesterSchedule } = require('../lib/scraper');
 const { parseSchedule } = require('../lib/parser');
 const { getClient, ensureSemesterRow, replaceSemesterSessions, upsertSemesterMeta, getSemesterMeta } = require('../lib/db');
+
+function timingSafeBearerMatch(authHeader, secret) {
+  if (typeof authHeader !== 'string' || typeof secret !== 'string' || !secret) return false;
+  const expected = `Bearer ${secret}`;
+  const a = Buffer.from(authHeader);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+async function sendSyncAlert(subject, details) {
+  const webhookUrl = process.env.SYNC_ALERT_WEBHOOK_URL;
+  if (!webhookUrl) return;
+  try {
+    const text = `[BRACU Room Finder Sync] ${subject}\n${typeof details === 'string' ? details : JSON.stringify(details, null, 2)}`;
+    await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: text, text }),
+    });
+  } catch (err) {
+    console.error('[sync] failed to send alert webhook:', err.message);
+  }
+}
 
 async function syncOneSemester(supabase, semesterCode) {
   const live = await fetchSemesterSchedule(semesterCode);
@@ -34,7 +59,7 @@ async function syncOneSemester(supabase, semesterCode) {
     return { semesterCode, status: 'unchanged', pdfUrl: live.pdfUrl };
   }
 
-  const { rows, failed } = parseSchedule(live.rawText);
+  const { rows, failed, duplicateCount } = parseSchedule(live.rawText);
   if (rows.length === 0) {
     // Don't wipe good data with a bad parse (e.g. BRACU changed the PDF layout).
     return { semesterCode, status: 'parse_failed', failedLineCount: failed.length };
@@ -55,6 +80,7 @@ async function syncOneSemester(supabase, semesterCode) {
     status: existing ? 'updated' : 'created',
     sessionCount: inserted,
     failedLineCount: failed.length,
+    duplicateCount,
     pdfUrl: live.pdfUrl,
   };
 }
@@ -65,11 +91,12 @@ module.exports = async function handler(req, res) {
   }
 
   const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret) {
-    const auth = req.headers['authorization'];
-    if (auth !== `Bearer ${cronSecret}`) {
-      return res.status(401).json({ error: 'Unauthorized' });
-    }
+  if (!cronSecret) {
+    return res.status(503).json({ error: 'CRON_SECRET is not configured on the server' });
+  }
+  const auth = req.headers && req.headers['authorization'];
+  if (!timingSafeBearerMatch(auth, cronSecret)) {
+    return res.status(401).json({ error: 'Unauthorized' });
   }
 
   try {
@@ -85,6 +112,11 @@ module.exports = async function handler(req, res) {
       }
     }
 
+    const problems = results.filter(r => r.status === 'error' || r.status === 'parse_failed');
+    if (problems.length > 0) {
+      await sendSyncAlert('Sync encountered errors', problems);
+    }
+
     return res.status(200).json({
       ok: true,
       semesterDetection: source,
@@ -94,6 +126,7 @@ module.exports = async function handler(req, res) {
     });
   } catch (err) {
     console.error('[sync] fatal:', err);
+    await sendSyncAlert('Fatal sync error', err.message);
     return res.status(500).json({ ok: false, error: err.message });
   }
 };

@@ -159,7 +159,10 @@ async function main() {
         console.log(`[${sem.code}] first 400 chars: ${JSON.stringify(parsed.text.slice(0, 400))}`);
 
         console.log(`[${sem.code}] parsing sessions...`);
-        const { rows, failed } = parseSchedule(parsed.text);
+        const { rows, failed, duplicateCount, skippedNonPhysical } = parseSchedule(parsed.text);
+        if (duplicateCount > 0 || skippedNonPhysical > 0) {
+          console.log(`[${sem.code}] stripped ${duplicateCount} duplicate(s) and ${skippedNonPhysical} non-physical room(s).`);
+        }
 
         if (rows.length === 0) {
           console.log(`[${sem.code}] sample of failed lines (showing raw whitespace):`);
@@ -180,6 +183,8 @@ async function main() {
           status: existing ? 'updated' : 'created',
           sessionCount: inserted,
           failedLineCount: failed.length,
+          duplicateCount,
+          skippedNonPhysical,
           pdfUrl,
         });
       } catch (err) {
@@ -192,8 +197,36 @@ async function main() {
     await browser.close();
   }
 
+  const summary = { ok: true, checked: [current.code, next.code], results, ranAt: new Date().toISOString() };
   console.log('\n=== Sync results ===');
-  console.log(JSON.stringify({ ok: true, checked: [current.code, next.code], results, ranAt: new Date().toISOString() }, null, 2));
+  console.log(JSON.stringify(summary, null, 2));
+
+  const problems = results.filter(r => ['error', 'parse_failed', 'blocked_by_cloudflare'].includes(r.status));
+  if (problems.length > 0 && process.env.SYNC_ALERT_WEBHOOK_URL) {
+    try {
+      const text = `[BRACU Room Finder Local Sync] Sync issue detected:\n${JSON.stringify(problems, null, 2)}`;
+      await fetch(process.env.SYNC_ALERT_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: text, text }),
+      });
+    } catch (err) {
+      console.error('Failed to send sync alert webhook:', err.message);
+    }
+  }
 }
 
-main().catch(err => { console.error('Fatal error:', err); process.exit(1); });
+main().catch(async err => {
+  console.error('Fatal error:', err);
+  if (process.env.SYNC_ALERT_WEBHOOK_URL) {
+    try {
+      const text = `[BRACU Room Finder Local Sync] Fatal error: ${err.message}`;
+      await fetch(process.env.SYNC_ALERT_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: text, text }),
+      });
+    } catch (_) { /* ignore */ }
+  }
+  process.exit(1);
+});
