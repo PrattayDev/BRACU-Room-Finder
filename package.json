@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --test tests/*.test.js",
     "test:parser": "node scripts/test-parser.js",
-    "sync:local": "node scripts/run-sync-local.js"
+    "sync:local": "node scripts/run-sync-local.js",
+    "update:schedule": "node scripts/update-schedule.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
