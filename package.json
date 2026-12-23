@@ -4,6 +4,7 @@
   "private": true,
   "description": "Scheduled scraper + API backend for BRACU Room Finder",
   "scripts": {
+    "test": "node --test tests/*.test.js",
     "test:parser": "node scripts/test-parser.js",
     "sync:local": "node scripts/run-sync-local.js"
   },

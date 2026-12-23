@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+local-sync/node_modules/
+
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+
+# Local sync scripts (may contain SUPABASE_SERVICE_ROLE_KEY) and logs
+*.bat
+*.cmd
+*.log
+sync-log.txt
+local-sync/sync-log.txt
+
+# Vercel & OS artifacts
+.vercel/
+.DS_Store
+Thumbs.db
