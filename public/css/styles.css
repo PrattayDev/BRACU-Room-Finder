@@ -705,3 +705,422 @@ body.dark .noticebanner {
   border-color: var(--primary);
   color: var(--primary);
 }
+
+/* ---------- UI Improvements: compact mobile, free time, floor groups, colored map, keyboard focus ---------- */
+:is(button, a, select, input, summary):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.topbar-primary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: nowrap;
+}
+.topbar-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  justify-content: flex-end;
+  min-width: 200px;
+}
+
+.pagehead-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+/* Compact 1-line data banner with expandable "About this data" */
+.databanner {
+  padding: 9px 14px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.databanner-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.linkbtn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--primary);
+  font-size: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.about-details {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+/* Compact single-row stats strip on Rooms tab */
+.statstrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.stat-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+}
+.stat-inline b {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+}
+.stat-inline.g b { color: var(--green); }
+.stat-inline.r b { color: var(--red); }
+.stat-inline.a b { color: var(--amber); }
+.stat-sep { opacity: 0.45; }
+
+/* Segmented controls & Day/Time Picker */
+.seg-control {
+  display: inline-flex;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  padding: 2px;
+  gap: 2px;
+}
+.seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  padding: 5px 11px;
+  border-radius: 99px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.seg-btn.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.time-picker-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.picker-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.picker-field select {
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+  font-family: inherit;
+}
+.back-now-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--primary);
+  background: var(--primary-tint);
+  color: var(--primary);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.picker-note {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-left: auto;
+}
+
+/* Keyboard-accessible card trigger button */
+.card-trigger {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+}
+.card-summary {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.35;
+}
+.card-summary.avail { color: var(--green); }
+.card-summary.occ { color: var(--red); }
+.card-summary.soon { color: var(--amber); }
+.card-next {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+/* Collapsible floor groups */
+.floor-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.floor-group {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.floor-group summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 16px;
+  cursor: pointer;
+  font-family: "Space Grotesk", sans-serif;
+  font-weight: 600;
+  font-size: 14.5px;
+  background: var(--surface-2);
+  user-select: none;
+}
+.floor-group summary::-webkit-details-marker {
+  display: none;
+}
+.floor-group summary::after {
+  content: "▾";
+  font-size: 13px;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+.floor-group:not([open]) summary::after {
+  transform: rotate(-90deg);
+}
+.floor-group-count {
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+  margin-left: 8px;
+}
+.floor-group-body {
+  padding: 12px;
+}
+
+/* Color-coded map grouped by floor */
+.map-floor {
+  margin-bottom: 20px;
+}
+.map-floor:last-child {
+  margin-bottom: 0;
+}
+.map-floor-title {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 0 0 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.bldg {
+  text-align: left;
+  color: var(--text);
+  border-style: solid;
+  border-width: 1.5px;
+}
+.bldg.avail-high {
+  background: var(--green-tint);
+  border-color: color-mix(in srgb, var(--green) 45%, var(--border));
+}
+.bldg.avail-high .foot-count { color: var(--green); font-weight: 600; }
+.bldg.avail-mid {
+  background: var(--amber-tint);
+  border-color: color-mix(in srgb, var(--amber) 45%, var(--border));
+}
+.bldg.avail-mid .foot-count { color: var(--amber); font-weight: 600; }
+.bldg.avail-none {
+  background: var(--red-tint);
+  border-color: color-mix(in srgb, var(--red) 45%, var(--border));
+}
+.bldg.avail-none .foot-count { color: var(--red); font-weight: 600; }
+
+/* Native <dialog> modal styling + scroll containment (Modern Web Guidance) */
+dialog.modal {
+  border: 1px solid var(--border);
+  color: var(--text);
+  margin: auto;
+  box-shadow: var(--shadow);
+}
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  background: rgba(8, 14, 28, 0.55);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Mobile-first compact layout (375x812: room cards visible without scrolling) */
+@media (max-width: 640px) {
+  .shell {
+    padding: 0 12px 64px;
+  }
+  .topbar-inner {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .topbar-primary {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .brand-mark {
+    width: 30px;
+    height: 30px;
+    font-size: 13px;
+  }
+  .brand-name {
+    font-size: 14px;
+  }
+  .brand-sub {
+    display: none;
+  }
+  .nav {
+    padding: 3px;
+    gap: 2px;
+  }
+  .nav button {
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+  .topbar-tools {
+    width: 100%;
+    min-width: 0;
+  }
+  .searchwrap {
+    max-width: none;
+    min-width: 0;
+  }
+  .searchwrap input {
+    padding: 7px 10px 7px 32px;
+    font-size: 13px;
+  }
+  .iconbtn {
+    width: 34px;
+    height: 34px;
+  }
+  .pagehead {
+    padding: 10px 0 6px;
+  }
+  .pagehead h1 {
+    font-size: 17.5px;
+    margin: 0;
+  }
+  .clockchip {
+    font-size: 11px;
+  }
+  .noticebanner {
+    padding: 7px 10px;
+    margin-bottom: 7px;
+    font-size: 12px;
+  }
+  .databanner {
+    padding: 7px 10px;
+    margin-bottom: 7px;
+    font-size: 12px;
+  }
+  .statstrip {
+    margin-bottom: 8px;
+    font-size: 12px;
+  }
+  .filters {
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .chip {
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+  .chip select {
+    font-size: 12px;
+  }
+  .seg-btn {
+    padding: 4px 9px;
+    font-size: 12px;
+  }
+  /* Compact mobile room rows */
+  .grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .floor-group-body {
+    padding: 8px;
+  }
+  .floor-group summary {
+    padding: 9px 12px;
+    font-size: 13.5px;
+  }
+  .card {
+    padding: 10px 12px;
+    gap: 4px;
+    border-radius: 12px;
+  }
+  .card-top {
+    align-items: center;
+    gap: 8px;
+  }
+  .card-mobile-inline {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .card-meta {
+    font-size: 11.5px;
+    gap: 6px;
+  }
+  .card-summary {
+    font-size: 12.5px;
+  }
+  .card-next {
+    font-size: 11px;
+  }
+  .status-pill {
+    display: none;
+  }
+  dialog.modal {
+    margin-bottom: 0;
+    border-radius: 20px 20px 0 0;
+    max-width: 100%;
+  }
+}

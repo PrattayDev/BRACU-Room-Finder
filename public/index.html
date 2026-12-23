@@ -27,127 +27,181 @@
 
     <div class="topbar">
       <div class="topbar-inner">
-        <div class="brand">
-          <div class="brand-mark">B</div>
-          <div>
-            <div class="brand-name">Room Finder</div>
-            <div class="brand-sub">
-              <span class="livedot"></span
-              ><span id="brandSubText">Loading BRACU schedule…</span>
+        <div class="topbar-primary">
+          <div class="brand">
+            <div class="brand-mark">B</div>
+            <div>
+              <div class="brand-name">Room Finder</div>
+              <div class="brand-sub">
+                <span class="livedot"></span
+                ><span id="brandSubText">Loading BRACU schedule…</span>
+              </div>
             </div>
           </div>
+          <nav class="nav" id="nav" aria-label="Primary">
+            <button type="button" data-view="rooms" class="active">Rooms</button>
+            <button type="button" data-view="map">Map</button>
+            <button type="button" data-view="favorites">Favorites</button>
+            <button type="button" data-view="admin" id="navAdminBtn" style="display: none">
+              Admin
+            </button>
+          </nav>
         </div>
-        <div class="nav" id="nav">
-          <button data-view="rooms" class="active">Rooms</button>
-          <button data-view="map">Map</button>
-          <button data-view="favorites">Favorites</button>
-          <button data-view="admin" id="navAdminBtn" style="display: none">
-            Admin
+        <div class="topbar-tools">
+          <div class="searchwrap">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input
+              id="searchInput"
+              type="search"
+              placeholder="Room, course, floor…"
+              aria-label="Search rooms, courses, or floors"
+            />
+          </div>
+          <a
+            class="iconbtn"
+            id="feedbackLink"
+            href="#"
+            target="_blank"
+            rel="noopener"
+            title="Give feedback / report a problem"
+            aria-label="Give feedback or report a problem"
+          >
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <path
+                d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+              />
+            </svg>
+          </a>
+          <button
+            type="button"
+            class="iconbtn"
+            id="darkToggle"
+            title="Toggle dark mode"
+            aria-label="Toggle dark mode"
+          >
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z" />
+            </svg>
           </button>
         </div>
-        <div class="searchwrap">
-          <svg
-            width="15"
-            height="15"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-          >
-            <circle cx="11" cy="11" r="7" />
-            <path d="m21 21-4.3-4.3" />
-          </svg>
-          <input id="searchInput" placeholder="Room, course, building…" />
-        </div>
-        <span class="clockchip mono" id="clockChip">--</span>
-        <a
-          class="iconbtn"
-          id="feedbackLink"
-          href="#"
-          target="_blank"
-          rel="noopener"
-          title="Give feedback / report a problem"
-        >
-          <svg
-            width="17"
-            height="17"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-          >
-            <path
-              d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
-            />
-          </svg>
-        </a>
-        <button class="iconbtn" id="darkToggle" title="Toggle dark mode">
-          <svg
-            width="17"
-            height="17"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-          >
-            <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z" />
-          </svg>
-        </button>
       </div>
     </div>
 
-    <div class="shell">
+    <main class="shell">
       <div id="view-rooms">
         <div class="pagehead">
-          <h1>Which rooms are free right now?</h1>
-          <p id="pageSubtitle">
-            Computed from BRAC University's official class schedule, checked
-            against the current time in Dhaka.
-          </p>
+          <div class="pagehead-row">
+            <h1 id="pageTitle">Which rooms are free right now?</h1>
+            <span class="clockchip mono" id="clockChip">--</span>
+          </div>
         </div>
 
         <div class="noticebanner" id="specialNotice" style="display: none"></div>
         <div class="databanner" id="dataBanner"></div>
-
         <div class="statstrip" id="statStrip"></div>
 
         <div class="filters" id="filters">
-          <button class="chip active" data-filter="availableNow">
-            🟢 Available now
+          <div class="seg-control" role="group" aria-label="Time selection">
+            <button type="button" class="seg-btn active" id="modeNowBtn">Now</button>
+            <button type="button" class="seg-btn" id="modePickBtn">Pick a time</button>
+          </div>
+          <button type="button" class="chip active" data-filter="availableNow">
+            🟢 Free now
+          </button>
+          <button type="button" class="chip" data-filter="freeAtLeastHour">
+            ⏱ 1 hr+ free
           </button>
           <div class="chip">
-            <select id="fBuilding">
+            <select id="fBuilding" aria-label="Filter by floor or zone">
               <option value="">All floors</option>
             </select>
           </div>
           <div class="chip">
-            <select id="fType">
-              <option value="">Room type</option>
+            <select id="fType" aria-label="Filter by room type">
+              <option value="">All types</option>
               <option>Classroom</option>
               <option>Lab</option>
               <option>Theater Room</option>
               <option>Other</option>
             </select>
           </div>
+          <div class="seg-control" role="group" aria-label="Room grouping">
+            <button type="button" class="seg-btn active" id="sortByFloorBtn">By floor</button>
+            <button type="button" class="seg-btn" id="sortLongestBtn">Longest free</button>
+          </div>
         </div>
 
-        <div class="grid" id="roomGrid"></div>
+        <div class="time-picker-bar" id="timePickerBar" hidden>
+          <label class="picker-field">
+            <span>Day</span>
+            <select id="pickDaySelect" aria-label="Choose day of week">
+              <option value="SUNDAY">Sunday</option>
+              <option value="MONDAY">Monday</option>
+              <option value="TUESDAY">Tuesday</option>
+              <option value="WEDNESDAY">Wednesday</option>
+              <option value="THURSDAY">Thursday</option>
+              <option value="FRIDAY">Friday</option>
+              <option value="SATURDAY">Saturday</option>
+            </select>
+          </label>
+          <label class="picker-field">
+            <span>Time</span>
+            <select id="pickTimeSelect" aria-label="Choose time"></select>
+          </label>
+          <button type="button" class="back-now-btn" id="backToNowBtn">
+            Back to now
+          </button>
+          <span class="picker-note">Student reports apply only to right now.</span>
+        </div>
+
+        <div id="roomListContainer"></div>
       </div>
 
       <div id="view-map" style="display: none">
         <div class="pagehead">
-          <h1>Campus blueprint</h1>
+          <div class="pagehead-row">
+            <h1>Rooms by floor</h1>
+          </div>
           <p>
-            Floors and zones that appear in the schedule. Tap one to see its
-            rooms.
+            Zones grouped by floor and colored by availability. Tap a zone to
+            view its rooms.
           </p>
         </div>
-        <div class="mapwrap"><div class="mapgrid" id="mapGrid"></div></div>
+        <div class="mapwrap"><div id="mapGrid"></div></div>
       </div>
 
       <div id="view-favorites" style="display: none">
         <div class="pagehead">
-          <h1>Your favorite rooms</h1>
+          <div class="pagehead-row">
+            <h1>Your favorite rooms</h1>
+          </div>
           <p>Quick access to rooms you check often. Saved on this device.</p>
         </div>
         <div class="grid" id="favGrid"></div>
@@ -155,7 +209,9 @@
 
       <div id="view-admin" style="display: none">
         <div class="pagehead">
-          <h1>Admin dashboard</h1>
+          <div class="pagehead-row">
+            <h1>Admin dashboard</h1>
+          </div>
           <p>Data sync status and unresolved student reports.</p>
         </div>
         <div id="adminLock" style="display: none; max-width: 360px">
@@ -181,6 +237,7 @@
               "
             />
             <button
+              type="button"
               class="primarybtn"
               id="adminUnlockBtn"
               style="margin-top: 0"
@@ -208,12 +265,17 @@
           ></div>
         </div>
       </div>
-    </div>
+    </main>
 
-    <div class="overlay" id="overlay">
-      <div class="modal" id="modalBody"></div>
-    </div>
-    <div class="toast" id="toast"></div>
+    <dialog
+      id="roomDialog"
+      class="modal"
+      closedby="any"
+      aria-labelledby="modalTitle"
+    >
+      <div id="modalBody"></div>
+    </dialog>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
     <script src="/js/fallback-data.js"></script>
     <script src="/js/room-logic.js"></script>

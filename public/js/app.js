@@ -4,16 +4,20 @@
 const API_BASE = "";
 const FEEDBACK_FORM_URL = "https://forms.gle/w54DiZ7tmZXeUcGv5";
 const FAVORITES_STORAGE_KEY = "bracu_favorites";
+const OPEN_FLOORS_STORAGE_KEY = "bracu_open_floors";
 const REPORT_THRESHOLD = 3;
 
 const {
   formatMin,
+  formatDayName,
   formatSemesterLabel,
   formatLocation,
+  getFloorGroup,
   sortSessions,
   getSpecialDateNotice,
   isPhysicalRoom,
   roomStatus,
+  compareRoomsByLongestFree,
 } = window.BracuLogic;
 
 const $ = (s) => document.querySelector(s);
@@ -40,7 +44,7 @@ let LAST_SYNCED_AT = null;
 let PUBLISHED_AT = null;
 let LIVE_PDF_URL = null;
 
-/* ---------- Persistent Favorites (localStorage) ---------- */
+/* ---------- Persistent Favorites & Open Floors (localStorage) ---------- */
 function loadSavedFavorites() {
   try {
     const raw = localStorage.getItem(FAVORITES_STORAGE_KEY);
@@ -60,6 +64,30 @@ function saveFavorites(roomList) {
     /* ignore storage errors */
   }
 }
+
+function loadOpenFloors() {
+  try {
+    const raw = localStorage.getItem(OPEN_FLOORS_STORAGE_KEY);
+    if (!raw) return null; // null means no preference saved yet -> open first floor
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? new Set(arr) : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function saveOpenFloors(floorSet) {
+  try {
+    localStorage.setItem(
+      OPEN_FLOORS_STORAGE_KEY,
+      JSON.stringify(Array.from(floorSet)),
+    );
+  } catch (err) {
+    /* ignore */
+  }
+}
+
+let savedOpenFloors = loadOpenFloors();
 
 function hydrateRooms(rawRooms) {
   const savedFavs = loadSavedFavorites();
@@ -126,7 +154,6 @@ async function loadData() {
   ).sort();
 }
 
-/* Anonymous, stable-per-browser id for /api/report deduplication */
 function getReporterToken() {
   try {
     let t = localStorage.getItem("bracu_reporter_token");
@@ -141,7 +168,7 @@ function getReporterToken() {
 }
 const REPORTER_TOKEN = getReporterToken();
 
-/* ---------- Bangladesh live clock ---------- */
+/* ---------- Bangladesh live clock & custom day/time picker ---------- */
 function dhakaNow() {
   const nowDate = new Date();
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -165,6 +192,7 @@ function dhakaNow() {
     minutes,
     dateStr,
     nowMs: nowDate.getTime(),
+    isCustomTime: false,
     label: `${map.weekday} · ${formatMin(minutes)} (Dhaka)`,
   };
 }
@@ -183,13 +211,24 @@ function formatDateTime(iso) {
   }).format(d);
 }
 
+function formatShortDate(iso) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Dhaka",
+    month: "short",
+    day: "numeric",
+  }).format(d);
+}
+
 function statusLabel(st) {
   if (typeof st === "string") {
     return st === "avail"
       ? "Available"
       : st === "occ"
         ? "Occupied"
-        : "Reserved soon";
+        : "Starting soon";
   }
   if (st.override) {
     if (st.override.type === "locked") return "Locked (reported)";
@@ -212,9 +251,40 @@ let state = {
   view: "rooms",
   search: "",
   availableNow: true,
+  freeAtLeastHour: false,
   building: "",
   type: "",
+  sortMode: "floor", // "floor" | "longest"
+  timeMode: "now", // "now" | "custom"
+  customDay: "SUNDAY",
+  customMinutes: 14 * 60, // 2:00 PM
 };
+
+function activeClock() {
+  if (state.timeMode === "custom") {
+    return {
+      day: state.customDay,
+      minutes: state.customMinutes,
+      dateStr: null,
+      nowMs: Date.now(),
+      isCustomTime: true,
+      label: `${formatDayName(state.customDay)} · ${formatMin(state.customMinutes)}`,
+    };
+  }
+  return dhakaNow();
+}
+
+function populateTimeOptions() {
+  const sel = $("#pickTimeSelect");
+  sel.innerHTML = "";
+  for (let m = 8 * 60; m <= 21 * 60 + 30; m += 30) {
+    const o = document.createElement("option");
+    o.value = String(m);
+    o.textContent = formatMin(m);
+    sel.appendChild(o);
+  }
+  sel.value = String(state.customMinutes);
+}
 
 const fBuilding = $("#fBuilding");
 
@@ -230,25 +300,31 @@ function populateBuildingFilter() {
   fBuilding.value = buildings.includes(currentVal) ? currentVal : "";
 }
 
-function updateSemesterHeadings() {
+function updatePageHeading(clock) {
   const label = LIVE_MODE
     ? formatSemesterLabel(CURRENT_SEMESTER)
-    : "Summer 2026 (offline snapshot)";
+    : "Summer 2026 (offline)";
   const brandSub = $("#brandSubText");
   if (brandSub) {
     brandSub.textContent = LIVE_MODE
       ? `BRACU ${label} schedule`
       : `Offline ${label}`;
   }
-  const pageSub = $("#pageSubtitle");
-  if (pageSub) {
-    pageSub.textContent = `Computed from BRAC University's official ${label} class schedule, checked against the current time in Dhaka.`;
+
+  const titleEl = $("#pageTitle");
+  if (titleEl) {
+    titleEl.textContent = clock.isCustomTime
+      ? `Which rooms are free on ${formatDayName(clock.day)} at ${formatMin(clock.minutes)}?`
+      : "Which rooms are free right now?";
+  }
+
+  const availChip = $('[data-filter="availableNow"]');
+  if (availChip) {
+    availChip.textContent = clock.isCustomTime ? "🟢 Free then" : "🟢 Free now";
   }
 }
 
 function renderDataBanner() {
-  updateSemesterHeadings();
-
   const noticeEl = $("#specialNotice");
   const now = dhakaNow();
   const special = getSpecialDateNotice(now.dateStr);
@@ -256,7 +332,7 @@ function renderDataBanner() {
 
   if (LIVE_MODE && IS_FALLBACK_SEMESTER && REQUESTED_SEMESTER) {
     notices.push(
-      `<b>Showing ${escapeHtml(formatSemesterLabel(CURRENT_SEMESTER))} schedule:</b> ${escapeHtml(formatSemesterLabel(REQUESTED_SEMESTER))} hasn't been synced yet. Once BRACU publishes the new PDF and it is synced, the site will switch automatically.`,
+      `<b>Showing ${escapeHtml(formatSemesterLabel(CURRENT_SEMESTER))} schedule:</b> ${escapeHtml(formatSemesterLabel(REQUESTED_SEMESTER))} hasn't been synced yet.`,
     );
   }
   if (special) {
@@ -272,73 +348,107 @@ function renderDataBanner() {
   }
 
   const sourceHref = LIVE_PDF_URL || DATA_SOURCE_URL;
-  const lastUpdated = formatDateTime(LAST_SYNCED_AT || PUBLISHED_AT);
+  const shortUpdated = formatShortDate(LAST_SYNCED_AT || PUBLISHED_AT);
+  const fullUpdated = formatDateTime(LAST_SYNCED_AT || PUBLISHED_AT);
 
   if (LIVE_MODE) {
     const semLabel = escapeHtml(formatSemesterLabel(CURRENT_SEMESTER));
-    const updatedSnippet = lastUpdated
-      ? ` Last updated <b>${escapeHtml(lastUpdated)}</b> (Dhaka time).`
+    const updatedPart = shortUpdated
+      ? ` · Updated ${escapeHtml(shortUpdated)}`
       : "";
-    $("#dataBanner").innerHTML =
-      `<b>Schedule data active (${semLabel}).</b> Reading from BRACU's published <a href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener">Class Schedule</a> (synced via maintainer update because BRACU's Cloudflare blocks automated server scraping).${updatedSnippet} Unscheduled changes — a class ending early, a room locked, or a faculty absence — update for about an hour once ${REPORT_THRESHOLD} students confirm them.`;
+    $("#dataBanner").innerHTML = `
+      <div class="databanner-row">
+        <span><b>${semLabel}</b>${updatedPart}</span>
+        <span aria-hidden="true">·</span>
+        <button type="button" class="linkbtn" id="aboutDataToggle" aria-expanded="false" aria-controls="aboutDataDetails">About this data</button>
+      </div>
+      <div class="about-details" id="aboutDataDetails" hidden>
+        Reading from BRACU's official <a href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener">Class Schedule PDF</a>${fullUpdated ? ` (last synced ${escapeHtml(fullUpdated)} Dhaka time)` : ""}. Updates are synced by the maintainer because BRACU's Cloudflare blocks automated server scraping. "Free" means no class is scheduled; buildings may still be closed outside campus hours. Live student reports override status for ~1 hour after ${REPORT_THRESHOLD} confirmations.
+      </div>`;
   } else {
-    $("#dataBanner").innerHTML =
-      `<b>Offline snapshot — live backend not reachable.</b> Showing an embedded slice of BRACU's <a href="${escapeHtml(DATA_SOURCE_URL)}" target="_blank" rel="noopener">Summer 2026 Class Schedule</a> (published ${escapeHtml(DATA_PUBLISHED)}, ${FALLBACK_SCHEDULE.length} sessions across ${rooms.length} rooms).`;
+    $("#dataBanner").innerHTML = `
+      <div class="databanner-row">
+        <span><b>Offline snapshot (Summer 2026)</b> · ${rooms.length} rooms</span>
+        <span aria-hidden="true">·</span>
+        <button type="button" class="linkbtn" id="aboutDataToggle" aria-expanded="false" aria-controls="aboutDataDetails">About this data</button>
+      </div>
+      <div class="about-details" id="aboutDataDetails" hidden>
+        Live backend not reachable. Showing an embedded slice of BRACU's <a href="${escapeHtml(DATA_SOURCE_URL)}" target="_blank" rel="noopener">Summer 2026 Class Schedule</a> (published ${escapeHtml(DATA_PUBLISHED)}, ${FALLBACK_SCHEDULE.length} sessions).
+      </div>`;
+  }
+
+  const toggleBtn = $("#aboutDataToggle");
+  const detailsEl = $("#aboutDataDetails");
+  if (toggleBtn && detailsEl) {
+    toggleBtn.onclick = () => {
+      const open = detailsEl.hidden;
+      detailsEl.hidden = !open;
+      toggleBtn.setAttribute("aria-expanded", String(open));
+    };
   }
 }
 
-function renderStats(now) {
-  const statuses = rooms.map((r) => roomStatus(r, now).status);
+function renderStats(clock) {
+  const statuses = rooms.map((r) => roomStatus(r, clock).status);
   const avail = statuses.filter((s) => s === "avail").length;
   const occ = statuses.filter((s) => s === "occ").length;
   const soon = statuses.filter((s) => s === "soon").length;
   $("#statStrip").innerHTML = `
-    <div class="stat"><div class="n">${rooms.length}</div><div class="l">Rooms in this dataset</div></div>
-    <div class="stat g"><div class="n">${avail}</div><div class="l">Available right now</div></div>
-    <div class="stat r"><div class="n">${occ}</div><div class="l">Occupied / unavailable</div></div>
-    <div class="stat a"><div class="n">${soon}</div><div class="l">Reserved within 30 min</div></div>
+    <span class="stat-inline g"><b>${avail}</b> free</span>
+    <span class="stat-sep" aria-hidden="true">·</span>
+    <span class="stat-inline r"><b>${occ}</b> occupied</span>
+    <span class="stat-sep" aria-hidden="true">·</span>
+    <span class="stat-inline a"><b>${soon}</b> starting soon</span>
   `;
 }
 
-function roomCard(room, now) {
-  const st = roomStatus(room, now);
+function roomCard(room, clock) {
+  const st = roomStatus(room, clock);
   const ledClass = st.status;
-  let timeLine = "";
+
+  let secondaryLine = "";
   if (st.overrideNote) {
-    timeLine = st.overrideNote;
+    secondaryLine = st.overrideNote;
   } else if (st.status === "occ" && st.session) {
-    timeLine = `${st.session.course} sec ${st.session.section}${st.session.faculty ? " · " + st.session.faculty : ""} — until ${st.until}`;
+    secondaryLine = `${st.session.course} sec ${st.session.section}${st.session.faculty ? " · " + st.session.faculty : ""}`;
   } else if (st.status === "soon" && st.session) {
-    timeLine = `${st.session.course} sec ${st.session.section} starts in ${st.inMin} min`;
+    secondaryLine = `Next: ${st.session.course} sec ${st.session.section} at ${st.freeUntil}`;
+  } else if (st.next) {
+    secondaryLine = `Next: ${st.next.course} sec ${st.next.section} — ${st.next.day.slice(0, 3)} ${st.next.start}`;
   } else {
-    timeLine = st.next
-      ? `Next: ${st.next.course} sec ${st.next.section} — ${st.next.day.slice(0, 3)} ${st.next.start}`
-      : "No more classes scheduled this week";
+    secondaryLine = "No more classes scheduled this week";
   }
 
   return `
-  <div class="card" data-id="${escapeHtml(room.id)}">
+  <article class="card" data-id="${escapeHtml(room.id)}">
     <div class="card-top">
-      <span class="plate mono"><span class="led ${ledClass}"></span>${escapeHtml(room.id)}</span>
-      <button class="favbtn ${room.favorite ? "on" : ""}" data-fav="${escapeHtml(room.id)}" title="Favorite" aria-label="Toggle favorite for ${escapeHtml(room.id)}">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="${room.favorite ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2"><path d="M12 17.3 5.8 21l1.6-7L2 9.3l7.1-.6L12 2l2.9 6.7 7.1.6-5.4 4.7 1.6 7Z"/></svg>
+      <button type="button" class="card-trigger" data-open-room="${escapeHtml(room.id)}" aria-label="View details for room ${escapeHtml(room.id)}, ${escapeHtml(st.summaryText)}">
+        <span class="plate mono"><span class="led ${ledClass}" aria-hidden="true"></span>${escapeHtml(room.id)}</span>
+      </button>
+      <button type="button" class="favbtn ${room.favorite ? "on" : ""}" data-fav="${escapeHtml(room.id)}" title="${room.favorite ? "Remove from favorites" : "Add to favorites"}" aria-label="${room.favorite ? "Remove" : "Add"} ${escapeHtml(room.id)} ${room.favorite ? "from" : "to"} favorites" aria-pressed="${room.favorite ? "true" : "false"}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="${room.favorite ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 17.3 5.8 21l1.6-7L2 9.3l7.1-.6L12 2l2.9 6.7 7.1.6-5.4 4.7 1.6 7Z"/></svg>
       </button>
     </div>
-    <span class="status-pill ${ledClass}">${escapeHtml(statusLabel(st))}</span>
+    <div class="card-summary ${ledClass}">${escapeHtml(st.summaryText)}</div>
     <div class="card-meta"><span>${escapeHtml(formatLocation(room.building).short)}</span><span>${escapeHtml(room.type || "Room")}</span></div>
-    <div class="card-time">${escapeHtml(timeLine)}</div>
-  </div>`;
+    <div class="card-next">${escapeHtml(secondaryLine)}</div>
+  </article>`;
 }
 
-function matchesFilters(room, now) {
+function matchesFilters(room, clock) {
   if (state.search) {
     const q = state.search.toLowerCase();
     const hay =
-      `${room.id} ${room.building || ""} ${room.type || ""} ${room.sessions.map((s) => s.course).join(" ")}`.toLowerCase();
+      `${room.id} ${room.building || ""} ${formatLocation(room.building).short} ${room.type || ""} ${room.sessions.map((s) => s.course).join(" ")}`.toLowerCase();
     if (!hay.includes(q)) return false;
   }
-  if (state.availableNow && roomStatus(room, now).status !== "avail") {
+  const st = roomStatus(room, clock);
+  if (state.availableNow && st.status !== "avail") {
     return false;
+  }
+  if (state.freeAtLeastHour) {
+    if (st.status !== "avail") return false;
+    if (!st.freeRestOfDay && st.freeMinutes < 60) return false;
   }
   if (state.building && room.building !== state.building) return false;
   if (state.type && room.type !== state.type) return false;
@@ -346,41 +456,143 @@ function matchesFilters(room, now) {
 }
 
 function renderRooms() {
-  const now = dhakaNow();
-  $("#clockChip").textContent = now.label;
-  renderStats(now);
-  const list = rooms.filter((r) => matchesFilters(r, now));
-  const grid = $("#roomGrid");
+  const clock = activeClock();
+  $("#clockChip").textContent = clock.label;
+  updatePageHeading(clock);
+  renderStats(clock);
+
+  const list = rooms
+    .filter((r) => matchesFilters(r, clock))
+    .sort((a, b) => compareRoomsByLongestFree(a, b, clock));
+
+  const container = $("#roomListContainer");
   if (list.length === 0) {
-    grid.innerHTML = `<div class="empty"><h3>No rooms match those filters</h3><p>Try turning off "Available now" or clearing a filter.</p></div>`;
+    container.innerHTML = `<div class="grid"><div class="empty"><h3>No rooms match those filters</h3><p>Try turning off a filter or picking another time.</p></div></div>`;
     return;
   }
-  grid.innerHTML = list.map((r) => roomCard(r, now)).join("");
+
+  if (state.sortMode === "longest") {
+    container.innerHTML = `<div class="grid">${list.map((r) => roomCard(r, clock)).join("")}</div>`;
+    return;
+  }
+
+  // Group rooms by floor with collapsible <details> sections
+  const groups = new Map();
+  for (const r of list) {
+    const fg = getFloorGroup(r.building);
+    if (!groups.has(fg.key)) {
+      groups.set(fg.key, { ...fg, rooms: [] });
+    }
+    groups.get(fg.key).rooms.push(r);
+  }
+
+  const orderedGroups = Array.from(groups.values()).sort((a, b) =>
+    a.sortKey.localeCompare(b.sortKey),
+  );
+  const autoExpandAll = Boolean(state.search || state.building);
+
+  container.innerHTML = `<div class="floor-groups">${orderedGroups
+    .map((g, idx) => {
+      const freeCount = g.rooms.filter(
+        (r) => roomStatus(r, clock).status === "avail",
+      ).length;
+      const countLabel =
+        state.availableNow || state.freeAtLeastHour
+          ? `${freeCount} free`
+          : `${freeCount} free / ${g.rooms.length}`;
+      const isOpen = autoExpandAll
+        ? true
+        : savedOpenFloors !== null
+          ? savedOpenFloors.has(g.key)
+          : idx === 0;
+      return `
+      <details class="floor-group" data-floor-key="${escapeHtml(g.key)}"${isOpen ? " open" : ""}>
+        <summary>
+          <span>${escapeHtml(g.label)}<span class="floor-group-count">· ${escapeHtml(countLabel)}</span></span>
+        </summary>
+        <div class="floor-group-body">
+          <div class="grid">${g.rooms.map((r) => roomCard(r, clock)).join("")}</div>
+        </div>
+      </details>`;
+    })
+    .join("")}</div>`;
+
+  if (!autoExpandAll) {
+    container.querySelectorAll("details.floor-group").forEach((det) => {
+      det.addEventListener("toggle", () => {
+        if (savedOpenFloors === null) {
+          savedOpenFloors = new Set();
+          container.querySelectorAll("details.floor-group[open]").forEach((d) =>
+            savedOpenFloors.add(d.dataset.floorKey),
+          );
+        } else if (det.open) {
+          savedOpenFloors.add(det.dataset.floorKey);
+        } else {
+          savedOpenFloors.delete(det.dataset.floorKey);
+        }
+        saveOpenFloors(savedOpenFloors);
+      });
+    });
+  }
 }
 
 function renderFavorites() {
-  const now = dhakaNow();
-  const list = rooms.filter((r) => r.favorite);
+  const clock = activeClock();
+  const list = rooms
+    .filter((r) => r.favorite)
+    .sort((a, b) => compareRoomsByLongestFree(a, b, clock));
   const grid = $("#favGrid");
   grid.innerHTML =
     list.length === 0
       ? `<div class="empty"><h3>No favorites yet</h3><p>Star a room from the Rooms tab and it'll stay saved here on this device.</p></div>`
-      : list.map((r) => roomCard(r, now)).join("");
+      : list.map((r) => roomCard(r, clock)).join("");
 }
 
 function renderMap() {
-  const now = dhakaNow();
-  $("#mapGrid").innerHTML = buildings
-    .map((b) => {
-      const brooms = rooms.filter((r) => r.building === b);
-      const avail = brooms.filter(
-        (r) => roomStatus(r, now).status === "avail",
-      ).length;
-      return `<div class="bldg" data-building="${escapeHtml(b)}">
-      <div class="code mono">${escapeHtml(b)}</div>
-      <div class="foot" style="margin-top:0;margin-bottom:6px;">${escapeHtml(formatLocation(b).short)}</div>
-      <div class="foot">${avail}/${brooms.length} open now</div>
-    </div>`;
+  const clock = activeClock();
+  const floorMap = new Map();
+
+  for (const b of buildings) {
+    const fg = getFloorGroup(b);
+    if (!floorMap.has(fg.key)) {
+      floorMap.set(fg.key, { ...fg, zones: [] });
+    }
+    floorMap.get(fg.key).zones.push(b);
+  }
+
+  const orderedFloors = Array.from(floorMap.values()).sort((a, b) =>
+    a.sortKey.localeCompare(b.sortKey),
+  );
+
+  $("#mapGrid").innerHTML = orderedFloors
+    .map((fl) => {
+      const boxes = fl.zones
+        .map((b) => {
+          const brooms = rooms.filter((r) => r.building === b);
+          const avail = brooms.filter(
+            (r) => roomStatus(r, clock).status === "avail",
+          ).length;
+          const ratio = brooms.length ? avail / brooms.length : 0;
+          const availClass =
+            avail === 0
+              ? "avail-none"
+              : ratio >= 0.5
+                ? "avail-high"
+                : "avail-mid";
+          const statusWord = clock.isCustomTime ? "free" : "open now";
+          return `<button type="button" class="bldg ${availClass}" data-building="${escapeHtml(b)}" aria-label="${escapeHtml(formatLocation(b).long)}, ${avail} of ${brooms.length} ${statusWord}">
+            <div class="code mono">${escapeHtml(b)}</div>
+            <div class="foot" style="margin-top:0;margin-bottom:6px;">${escapeHtml(formatLocation(b).short)}</div>
+            <div class="foot foot-count">${avail}/${brooms.length} ${statusWord}</div>
+          </button>`;
+        })
+        .join("");
+
+      return `
+      <section class="map-floor">
+        <h2 class="map-floor-title">${escapeHtml(fl.label)}</h2>
+        <div class="mapgrid">${boxes}</div>
+      </section>`;
     })
     .join("");
 }
@@ -513,7 +725,7 @@ async function renderAdmin() {
         <td>${r.uniqueReporters}/${REPORT_THRESHOLD} confirmations</td>
         <td style="color:var(--muted); font-size:11.5px;">
           ${escapeHtml(new Date(r.latest).toLocaleTimeString())}
-          <button class="dismissbtn" data-dismiss-room="${escapeHtml(r.room)}" data-dismiss-type="${escapeHtml(r.type)}" style="margin-left:6px">Resolve</button>
+          <button type="button" class="dismissbtn" data-dismiss-room="${escapeHtml(r.room)}" data-dismiss-type="${escapeHtml(r.type)}" style="margin-left:6px">Resolve</button>
         </td>
       </tr>`,
           )
@@ -571,12 +783,39 @@ $("#adminPasscodeInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter") $("#adminUnlockBtn").click();
 });
 
-/* ---------- Room modal ---------- */
+/* ---------- Native <dialog> Room Modal ---------- */
+const roomDialog = $("#roomDialog");
+
+// Safari fallback for closedby="any" light dismiss (Modern Web Guidance)
+if (roomDialog && !("closedBy" in HTMLDialogElement.prototype)) {
+  const outside = (e, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return (
+      e.clientX < r.left ||
+      e.clientX > r.right ||
+      e.clientY < r.top ||
+      e.clientY > r.bottom
+    );
+  };
+  let pressedOutside = false;
+  roomDialog.addEventListener("pointerdown", (e) => {
+    pressedOutside = outside(e, roomDialog);
+  });
+  roomDialog.addEventListener("pointerup", (e) => {
+    if (pressedOutside && outside(e, roomDialog)) roomDialog.close();
+  });
+}
+
+function closeModal() {
+  if (roomDialog && roomDialog.open) roomDialog.close();
+}
+
 function openModal(id) {
   const room = rooms.find((r) => r.id === id);
-  if (!room) return;
-  const now = dhakaNow();
-  const st = roomStatus(room, now);
+  if (!room || !roomDialog) return;
+  const clock = activeClock();
+  const st = roomStatus(room, clock);
+
   const reportBtns = [
     ["occupied", "Actually occupied"],
     ["empty", "Actually empty"],
@@ -585,7 +824,7 @@ function openModal(id) {
   ]
     .map(
       ([k, label]) =>
-        `<button class="reportbtn" data-report="${k}">${label}<div class="count">${room.reports[k] || 0}/${REPORT_THRESHOLD} confirmations</div></button>`,
+        `<button type="button" class="reportbtn" data-report="${k}">${label}<div class="count">${room.reports[k] || 0}/${REPORT_THRESHOLD} confirmations</div></button>`,
     )
     .join("");
 
@@ -598,11 +837,11 @@ function openModal(id) {
     .join("<br>");
 
   $("#modalBody").innerHTML = `
-    <button class="iconbtn modal-close" id="closeModal" aria-label="Close">✕</button>
-    <span class="plate mono"><span class="led ${st.status}"></span>${escapeHtml(room.id)}</span>
-    <h2 style="margin-top:12px">${escapeHtml(formatLocation(room.building).long)}</h2>
+    <button type="button" class="iconbtn modal-close" id="closeModal" aria-label="Close room details" autofocus>✕</button>
+    <span class="plate mono"><span class="led ${st.status}" aria-hidden="true"></span>${escapeHtml(room.id)}</span>
+    <h1 id="modalTitle" style="margin:12px 0 2px;font-size:21px">${escapeHtml(formatLocation(room.building).long)}</h1>
     <div class="sub">${escapeHtml(room.type || "Room")}</div>
-    <div class="detail-row"><span class="k">Status</span><span class="v">${escapeHtml(statusLabel(st))}</span></div>
+    <div class="detail-row"><span class="k">Status</span><span class="v">${escapeHtml(st.summaryText)}</span></div>
     ${
       st.overrideNote
         ? `<div class="detail-row"><span class="k">Student report</span><span class="v">${escapeHtml(st.overrideNote)}</span></div>`
@@ -618,12 +857,23 @@ function openModal(id) {
     ${st.status !== "occ" && st.next ? `<div class="detail-row"><span class="k">Next scheduled class</span><span class="v">${escapeHtml(st.next.course)} sec ${escapeHtml(st.next.section)} — ${escapeHtml(st.next.day.slice(0, 3))} ${escapeHtml(st.next.start)}</span></div>` : ""}
     <div class="section-title">This week's schedule (${sortedSessions.length} ${sortedSessions.length === 1 ? "class" : "classes"})</div>
     <div class="schedule-list">${scheduleHtml || "No sessions in this dataset."}</div>
-    <div class="section-title">Report what you see</div>
-    <div class="reportgrid">${reportBtns}</div>
-    <button class="primarybtn" id="favToggle">${room.favorite ? "Remove from favorites" : "★ Add to favorites"}</button>
+    ${
+      clock.isCustomTime
+        ? `<div class="section-title">Student reports</div><p style="font-size:12px;color:var(--muted);margin:0">Switch back to <b>Now</b> to submit or view live student reports for this hour.</p>`
+        : `<div class="section-title">Report what you see</div><div class="reportgrid">${reportBtns}</div>`
+    }
+    <button type="button" class="primarybtn" id="favToggle">${room.favorite ? "Remove from favorites" : "★ Add to favorites"}</button>
   `;
-  $("#overlay").classList.add("show");
-  $("#closeModal").onclick = closeModal;
+
+  if (!roomDialog.open) {
+    roomDialog.showModal();
+  }
+  const closeBtn = $("#closeModal");
+  if (closeBtn) {
+    closeBtn.onclick = closeModal;
+    closeBtn.focus();
+  }
+
   $("#favToggle").onclick = () => {
     room.favorite = !room.favorite;
     saveFavorites(rooms);
@@ -708,13 +958,6 @@ function openModal(id) {
   });
 }
 
-function closeModal() {
-  $("#overlay").classList.remove("show");
-}
-$("#overlay").addEventListener("click", (e) => {
-  if (e.target.id === "overlay") closeModal();
-});
-
 function renderAll() {
   renderRooms();
   renderMap();
@@ -756,6 +999,7 @@ $("#nav").addEventListener("click", (e) => {
 });
 window.addEventListener("hashchange", checkAdminRoute);
 
+/* ---------- Event delegation for cards, favorites, and map boxes ---------- */
 document.body.addEventListener("click", (e) => {
   const fav = e.target.closest("[data-fav]");
   if (fav) {
@@ -768,8 +1012,16 @@ document.body.addEventListener("click", (e) => {
     showToast(r.favorite ? "Added to favorites" : "Removed from favorites");
     return;
   }
+  const openBtn = e.target.closest("[data-open-room]");
+  if (openBtn) {
+    openModal(openBtn.dataset.openRoom);
+    return;
+  }
   const card = e.target.closest(".card");
-  if (card) openModal(card.dataset.id);
+  if (card) {
+    openModal(card.dataset.id);
+    return;
+  }
   const bldg = e.target.closest(".bldg");
   if (bldg) {
     state.building = bldg.dataset.building;
@@ -779,13 +1031,16 @@ document.body.addEventListener("click", (e) => {
   }
 });
 
+/* ---------- Filter, Sort & Time Picker Controls ---------- */
 $("#filters").addEventListener("click", (e) => {
   const chip = e.target.closest(".chip[data-filter]");
   if (!chip) return;
-  state[chip.dataset.filter] = !state[chip.dataset.filter];
-  chip.classList.toggle("active", state[chip.dataset.filter]);
+  const key = chip.dataset.filter;
+  state[key] = !state[key];
+  chip.classList.toggle("active", state[key]);
   renderRooms();
 });
+
 fBuilding.onchange = () => {
   state.building = fBuilding.value;
   renderRooms();
@@ -797,6 +1052,48 @@ $("#fType").onchange = (e) => {
 $("#searchInput").oninput = (e) => {
   state.search = e.target.value;
   renderRooms();
+};
+
+function setSortMode(mode) {
+  state.sortMode = mode;
+  $("#sortByFloorBtn").classList.toggle("active", mode === "floor");
+  $("#sortLongestBtn").classList.toggle("active", mode === "longest");
+  renderRooms();
+}
+$("#sortByFloorBtn").onclick = () => setSortMode("floor");
+$("#sortLongestBtn").onclick = () => setSortMode("longest");
+
+function setTimeMode(mode) {
+  state.timeMode = mode;
+  const isCustom = mode === "custom";
+  $("#modeNowBtn").classList.toggle("active", !isCustom);
+  $("#modePickBtn").classList.toggle("active", isCustom);
+  $("#timePickerBar").hidden = !isCustom;
+  if (isCustom) {
+    $("#pickDaySelect").value = state.customDay;
+    $("#pickTimeSelect").value = String(state.customMinutes);
+  }
+  renderAll();
+}
+$("#modeNowBtn").onclick = () => setTimeMode("now");
+$("#modePickBtn").onclick = () => {
+  if (state.timeMode === "now") {
+    const cur = dhakaNow();
+    state.customDay = cur.day;
+    // Round current time to nearest 30-min slot within 8:00 AM - 9:30 PM
+    const rounded = Math.round(cur.minutes / 30) * 30;
+    state.customMinutes = Math.min(21 * 60 + 30, Math.max(8 * 60, rounded));
+  }
+  setTimeMode("custom");
+};
+$("#backToNowBtn").onclick = () => setTimeMode("now");
+$("#pickDaySelect").onchange = (e) => {
+  state.customDay = e.target.value;
+  renderAll();
+};
+$("#pickTimeSelect").onchange = (e) => {
+  state.customMinutes = parseInt(e.target.value, 10);
+  renderAll();
 };
 
 function setThemePreference(theme) {
@@ -814,12 +1111,14 @@ $("#darkToggle").onclick = () => {
 };
 
 setInterval(() => {
+  if (state.timeMode !== "now") return;
   if (state.view === "rooms") renderRooms();
   if (state.view === "map") renderMap();
   if (state.view === "favorites") renderFavorites();
 }, 30000);
 
 async function init() {
+  populateTimeOptions();
   checkAdminRoute();
   await loadData();
   populateBuildingFilter();
@@ -829,7 +1128,7 @@ async function init() {
 }
 init();
 
-// Refresh backend data every 5 minutes (favorites are preserved via localStorage).
+// Refresh backend data every 5 minutes (favorites and open floors preserved via localStorage).
 setInterval(
   async () => {
     const wasLive = LIVE_MODE;
